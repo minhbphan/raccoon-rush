@@ -34,6 +34,8 @@
     .panel .emoji {font-size:44px;line-height:1.2;}
     .panel h2 {font-size:clamp(23px,5vw,32px);margin:8px 0 7px;}
     .panel p {margin:0 auto 17px;max-width:340px;color:#c6d1d0;line-height:1.5;font-size:14px;}
+    .final-score {display:flex;align-items:baseline;justify-content:center;gap:12px;width:max-content;max-width:100%;margin:0 auto 14px;padding:10px 18px;border-radius:14px;background:#111f28;border:1px solid #81764f;box-shadow:inset 0 1px #ffffff12;color:#d6c9a2;font-size:11px;font-weight:900;letter-spacing:.14em;}
+    .final-score strong {color:var(--gold);font-size:clamp(30px,6vw,40px);letter-spacing:.03em;text-shadow:0 2px 0 #765d2c;}
     button {font:inherit;cursor:pointer;border:0;touch-action:manipulation;}
     .primary {background:var(--gold);color:#28313a;padding:12px 24px;border-radius:999px;font-weight:900;box-shadow:0 4px 0 #c59d42;transition:transform .08s,box-shadow .08s;}
     .primary:active {transform:translateY(3px);box-shadow:0 1px 0 #c59d42;}
@@ -72,6 +74,7 @@
         <div class="panel">
           <div class="emoji" id="panelEmoji">🦝🍕</div>
           <h2 id="panelTitle">The city is your buffet.</h2>
+          <div class="final-score hide" id="finalScore"><span>FINAL SCORE</span><strong id="finalScoreValue">00000</strong></div>
           <p id="panelText">Dash into the night, dodge grumpy pigeons and runaway trash cans, and scoop up every tasty leftover.</p>
           <button class="primary" id="startBtn">Start snackin’</button>
         </div>
@@ -97,7 +100,7 @@
   const overlay = $('overlay'), startBtn = $('startBtn');
   let state = 'ready', lastTime = 0, elapsed = 0, distance = 0, score = 0, snacks = 0;
   let speed = 330, spawnTimer = 0.8, foodTimer = 1.1, ducking = false, jumpHeld = false;
-  let obstacles = [], foods = [], particles = [];
+  let obstacles = [], foods = [], particles = [], scorePopups = [];
   let lastBinSpawnDistance = -Infinity;
   let best = 0;
 
@@ -124,17 +127,18 @@
   bestEl.textContent = String(best).padStart(5,'0');
 
   const raccoon = { x:142, y:GROUND-90, vy:0, w:104, h:90, onGround:true, jumpLock:false, jumpHoldTime:0, anim:0, crawlAnim:0 };
-  // Holding jump briefly reduces gravity; the cap prevents any indefinite float/glide.
-  const MAX_JUMP_HOLD = 0.16;
-  const HELD_JUMP_GRAVITY = 1150;
+  // Holding jump sustains the ascent. Releasing restores normal gravity immediately.
+  // The short cap makes a held jump clearly higher/longer without allowing endless gliding.
+  const MAX_JUMP_HOLD = 0.25;
+  const HELD_JUMP_GRAVITY = 1000;
   const rand = (a,b) => a + Math.random()*(b-a);
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 
   function startGame(){
     state='running'; elapsed=distance=score=snacks=0; speed=330; spawnTimer=.85; foodTimer=1.1;
-    obstacles=[]; foods=[]; particles=[]; ducking=false; jumpHeld=false; lastBinSpawnDistance=-Infinity;
+    obstacles=[]; foods=[]; particles=[]; scorePopups=[]; ducking=false; jumpHeld=false; lastBinSpawnDistance=-Infinity;
     raccoon.y=GROUND-raccoon.h; raccoon.vy=0; raccoon.onGround=true; raccoon.jumpHoldTime=0; raccoon.anim=0; raccoon.crawlAnim=0;
-    scoreEl.textContent='00000'; snacksEl.textContent='0'; overlay.classList.add('hide');
+    scoreEl.textContent='00000'; snacksEl.textContent='0'; $('finalScore').classList.add('hide'); $('finalScoreValue').textContent='00000'; overlay.classList.add('hide');
     startBtn.classList.remove('hide');
     ensureAudio();
     // Background music owns its own page-level loop and is not restarted with each run.
@@ -147,12 +151,14 @@
     score=Math.floor(distance/11)+snacks*5;
     scoreEl.textContent=String(score).padStart(5,'0');
     snacksEl.textContent=String(snacks);
+    $('finalScoreValue').textContent=String(score).padStart(5,'0');
+    $('finalScore').classList.remove('hide');
     state='over';
     ducking=false; jumpHeld=false;
     if(score>best){best=score;try{localStorage.setItem('raccoonRushBest',String(best));}catch(_){}bestEl.textContent=String(best).padStart(5,'0');}
     $('panelEmoji').textContent='🦝💫';
     $('panelTitle').textContent='Snack run over!';
-    $('panelText').textContent=`You grabbed ${snacks} snack${snacks===1?'':'s'} and scored ${score.toLocaleString()}. Press SPACE to restart.`;
+    $('panelText').textContent=`You grabbed ${snacks} snack${snacks===1?'':'s'}. Press SPACE to restart.`;
     startBtn.classList.add('hide');
     overlay.classList.remove('hide');
     playSfx('crash');
@@ -256,9 +262,11 @@
       else b={x:o.x+11,y:o.y+10,w:o.w-22,h:o.h-18};
       if(hit(p,b)) {endGame();return;}
     }
-    for(let i=foods.length-1;i>=0;i--){const f=foods[i];const b={x:f.x+4,y:f.y+4,w:f.w-8,h:f.h-8};if(hit(p,b)){snacks++;addParticles(f.x+f.w/2,f.y,f.emoji);foods.splice(i,1);playSfx('pickup');}}
+    for(let i=foods.length-1;i>=0;i--){const f=foods[i];const b={x:f.x+4,y:f.y+4,w:f.w-8,h:f.h-8};if(hit(p,b)){snacks++;scorePopups.push({x:f.x+f.w/2,y:f.y-4,life:1.3,maxLife:1.3});addParticles(f.x+f.w/2,f.y,f.emoji);foods.splice(i,1);playSfx('pickup');}}
     for(const q of particles){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=430*dt;q.life-=dt;}
     particles=particles.filter(q=>q.life>0);
+    for(const popup of scorePopups){popup.y-=34*dt;popup.life-=dt;}
+    scorePopups=scorePopups.filter(popup=>popup.life>0);
     score=Math.floor(distance/11)+snacks*5;
     scoreEl.textContent=String(score).padStart(5,'0');snacksEl.textContent=String(snacks);
   }
@@ -365,6 +373,16 @@
     for(const o of obstacles){if(o.type==='bin')drawBin(o);else drawPigeon(o,t);}
     drawRaccoon(t);
     for(const q of particles){ctx.globalAlpha=clamp(q.life/q.max,0,1);ctx.font='19px system-ui';ctx.fillText(q.emoji,q.x,q.y);ctx.globalAlpha=1;}
+    // Bright, outlined pickup labels linger long enough to make each +5 unmistakable.
+    for(const popup of scorePopups){
+      const progress=1-popup.life/popup.maxLife;
+      const fade=clamp(popup.life/popup.maxLife,0,1);
+      const popScale=.88+.34*Math.min(progress/.16,1);
+      ctx.save();ctx.globalAlpha=fade;ctx.translate(popup.x,popup.y);ctx.scale(popScale,popScale);
+      ctx.font='900 25px ui-rounded,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+      ctx.lineWidth=5;ctx.strokeStyle='#17232b';ctx.strokeText('+5',0,0);
+      ctx.shadowColor='#ffd56a';ctx.shadowBlur=13;ctx.fillStyle='#ffe18c';ctx.fillText('+5',0,0);ctx.restore();
+    }
     if(state==='ready'){
       ctx.fillStyle='#f5dfb0';ctx.globalAlpha=.9;ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText('A hungry hero. A city full of snacks.',W/2,GROUND+64);ctx.globalAlpha=1;
     }
