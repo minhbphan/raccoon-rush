@@ -17,6 +17,11 @@
     .logo { width:48px;height:48px;display:grid;place-items:center;border-radius:15px;background:#263944;border:1px solid #48616b;font-size:28px;box-shadow:0 5px 0 #0b1319; }
     h1 { margin:0;font-size:clamp(20px,4vw,30px);letter-spacing:.02em;line-height:1.05; }
     .subtitle { margin:4px 0 0;color:var(--muted);font-size:13px; }
+    .header-tools { display:flex;align-items:center;gap:16px; }
+    .audio-controls { display:flex;align-items:center;gap:7px; }
+    .audio-toggle { display:flex;align-items:center;gap:6px;padding:7px 10px;border-radius:999px;background:#213640;color:#e9e6d9;border:1px solid #49616a;font-size:12px;font-weight:800; }
+    .audio-toggle[aria-pressed="false"] { color:#99a9ad;background:#17262e;border-color:#344a53; }
+    .audio-toggle:focus-visible,.primary:focus-visible,.control:focus-visible { outline:3px solid #ffd56a;outline-offset:3px; }
     .highscore { text-align:right;color:var(--muted);font-size:11px;letter-spacing:.12em;text-transform:uppercase; }
     .highscore strong { display:block;color:var(--gold);font-size:20px;letter-spacing:0; }
     .game-shell { position:relative;overflow:hidden;border:1px solid #49616a;border-radius:22px;background:#172b35;box-shadow:0 18px 45px #0007, inset 0 1px #ffffff15; }
@@ -40,6 +45,7 @@
     .help {display:flex;justify-content:space-between;gap:14px;color:#aebdc0;font-size:12px;line-height:1.5;padding:0 5px;}
     .help b {color:#edf0e7;}
     .footer {text-align:center;color:#82969c;font-size:11px;margin-top:18px;}
+    @media(max-width:650px){header{align-items:flex-start}.header-tools{gap:8px;flex-direction:column-reverse;align-items:flex-end}.audio-toggle{padding:6px 8px;font-size:11px}.audio-toggle span{display:none}}
     @media(max-width:560px){body{padding:15px 9px 24px}.logo{width:42px;height:42px}.subtitle{font-size:11px}.highscore{font-size:9px}.highscore strong{font-size:17px}.hud{top:9px;left:11px;right:11px}.hud .score{font-size:10px}.hud strong{font-size:16px}.panel{padding:18px 16px}.panel p{font-size:13px}.help{font-size:11px}}
   </style>
 </head>
@@ -50,7 +56,13 @@
         <div class="logo" aria-hidden="true">🦝</div>
         <div><h1>Raccoon Rush</h1><p class="subtitle">Midnight Snack Run</p></div>
       </div>
-      <div class="highscore">Personal best<strong id="bestTop">00000</strong></div>
+      <div class="header-tools">
+        <div class="audio-controls" aria-label="Audio settings">
+          <button class="audio-toggle" id="musicToggle" type="button" aria-pressed="true" title="Toggle background music">♫ <span>Music on</span></button>
+          <button class="audio-toggle" id="sfxToggle" type="button" aria-pressed="true" title="Toggle sound effects">◖)) <span>FX on</span></button>
+        </div>
+        <div class="highscore">Personal best<strong id="bestTop">00000</strong></div>
+      </div>
     </header>
 
     <section class="game-shell" aria-label="Raccoon Rush game">
@@ -87,10 +99,22 @@
   let speed = 330, spawnTimer = 0.8, foodTimer = 1.1, ducking = false;
   let obstacles = [], foods = [], particles = [];
   let best = 0;
+
+  // Original image sprites (four-frame run cycle + a matching galvanized bin).
+  const raccoonSprites = Array.from({length:4}, (_,i) => {
+    const img = new Image(); img.src = `assets/raccoon-run-${i}.png`; return img;
+  });
+  const trashCanSprite = new Image(); trashCanSprite.src = 'assets/trash-can.svg';
+
+  // Procedural chiptune audio: no external tracks or audio files are required.
+  let audioCtx = null, musicBus = null, sfxBus = null, musicLoopTimer = null;
+  let musicEnabled = true, sfxEnabled = true, musicStep = 0, nextMusicTime = 0;
+  const musicToggle = $('musicToggle'), sfxToggle = $('sfxToggle');
+  const FOOD_HAZARD_CLEARANCE = 205;
   try { best = Number(localStorage.getItem('raccoonRushBest') || 0); } catch (_) {}
   bestEl.textContent = String(best).padStart(5,'0');
 
-  const raccoon = { x:142, y:GROUND-65, vy:0, w:66, h:65, onGround:true, jumpLock:false, anim:0 };
+  const raccoon = { x:142, y:GROUND-90, vy:0, w:104, h:90, onGround:true, jumpLock:false, anim:0 };
   const rand = (a,b) => a + Math.random()*(b-a);
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 
@@ -99,50 +123,69 @@
     obstacles=[]; foods=[]; particles=[]; ducking=false;
     raccoon.y=GROUND-raccoon.h; raccoon.vy=0; raccoon.onGround=true; raccoon.anim=0;
     scoreEl.textContent='00000'; snacksEl.textContent='0'; overlay.classList.add('hide');
+    startBtn.classList.remove('hide');
+    ensureAudio();
+    if(musicEnabled){musicStep=0;nextMusicTime=audioCtx ? audioCtx.currentTime+.06 : 0;}
+    playSfx('start');
     lastTime=performance.now();
   }
   function endGame(){
     if(state!=='running') return;
     state='over';
     if(score>best){best=score;try{localStorage.setItem('raccoonRushBest',String(best));}catch(_){}bestEl.textContent=String(best).padStart(5,'0');}
-    $('panelEmoji').textContent='🦝💫'; $('panelTitle').textContent='Snack run over!';
-    $('panelText').textContent=`You grabbed ${snacks} snack${snacks===1?'':'s'} and scored ${score.toLocaleString()}. The alley will be here when you’re ready for another run.`;
-    startBtn.textContent='Run it back'; overlay.classList.remove('hide');
+    $('panelEmoji').textContent='🦝💫';
+    $('panelTitle').textContent='Snack run over!';
+    $('panelText').textContent=`You grabbed ${snacks} snack${snacks===1?'':'s'} and scored ${score.toLocaleString()}. Press SPACE to restart. Other keys and the on-screen controls will not restart the run.`;
+    startBtn.classList.add('hide');
+    overlay.classList.remove('hide');
+    playSfx('crash');
   }
   function jump(){
-    if(state==='ready'||state==='over'){startGame();return;}
     if(state!=='running')return;
-    if(raccoon.onGround){raccoon.vy=-735;raccoon.onGround=false;ducking=false;}
+    if(raccoon.onGround){raccoon.vy=-735;raccoon.onGround=false;ducking=false;playSfx('jump');}
   }
   function setDuck(value){ducking=value && state==='running' && raccoon.onGround;}
+  function tooCloseToFood(x,w){
+    return foods.some(f => Math.abs((x+w/2)-(f.x+f.w/2)) < (w+f.w)/2 + FOOD_HAZARD_CLEARANCE);
+  }
+  function tooCloseToObstacle(x,w){
+    return obstacles.some(o => Math.abs((x+w/2)-(o.x+o.w/2)) < (w+o.w)/2 + FOOD_HAZARD_CLEARANCE);
+  }
   function addParticles(x,y,emoji){
     for(let i=0;i<7;i++) particles.push({x,y,vx:rand(-95,95),vy:rand(-170,-40),life:.65,max:.65,emoji});
   }
   function spawnObstacle(){
     const pigeon = Math.random()<.48;
+    const w = pigeon ? 68 : 70;
+    // Never place a hazard close enough to make a nearby collectible feel like a trap.
+    if(tooCloseToFood(W+30,w)) return false;
     if(pigeon){
       const low = Math.random()<.55;
       obstacles.push({type:'pigeon',x:W+30,y:low?GROUND-73:GROUND-86,w:68,h:43,phase:rand(0,6.28),low});
     }else{
-      const tall = Math.random()<.25;
-      obstacles.push({type:'bin',x:W+30,y:GROUND-(tall?78:65),w:tall?62:70,h:tall?78:65,tall,phase:rand(0,6.28)});
+      obstacles.push({type:'bin',x:W+30,y:GROUND-77,w:70,h:77,phase:rand(0,6.28)});
     }
+    return true;
   }
   function spawnFood(){
     const types=[{emoji:'🍔',points:25},{emoji:'🍕',points:20},{emoji:'🍎',points:15},{emoji:'🍟',points:20},{emoji:'🥪',points:25}];
+    const x=W+20,w=34;
+    // Food is only spawned into a clear stretch of lane, and at a reachable jump height.
+    if(tooCloseToObstacle(x,w)) return false;
     const f=types[Math.floor(Math.random()*types.length)];
-    foods.push({type:'food',emoji:f.emoji,points:f.points,x:W+20,y:rand(GROUND-142,GROUND-78),w:34,h:34,phase:rand(0,6.28)});
+    foods.push({type:'food',emoji:f.emoji,points:f.points,x,y:rand(GROUND-128,GROUND-105),w,h:34,phase:rand(0,6.28)});
+    return true;
   }
 
   function update(dt){
     elapsed+=dt; distance+=speed*dt; speed=Math.min(610,330+elapsed*7.3);
     score=Math.floor(distance/11)+foodBonus;
     raccoon.anim+=dt*(ducking?17:13);
-    if(!raccoon.onGround){raccoon.vy+=1900*dt;raccoon.y+=raccoon.vy*dt;if(raccoon.y>=GROUND-raccoon.h){raccoon.y=GROUND-raccoon.h;raccoon.vy=0;raccoon.onGround=true;}}
+    if(!raccoon.onGround){raccoon.vy+=1900*dt;raccoon.y+=raccoon.vy*dt;if(raccoon.y>=GROUND-raccoon.h){raccoon.y=GROUND-raccoon.h;raccoon.vy=0;raccoon.onGround=true;playSfx('land');}}
     spawnTimer-=dt;
-    if(spawnTimer<=0){spawnObstacle();spawnTimer=rand(.95,1.48)*Math.max(.72,390/speed);}
+    if(spawnTimer<=0){const placed=spawnObstacle();spawnTimer=placed?rand(1.05,1.55)*Math.max(.72,390/speed):.22;}
     foodTimer-=dt;
-    if(foodTimer<=0){spawnFood();foodTimer=rand(1.45,2.4);}
+    if(foodTimer<=0){const placed=spawnFood();foodTimer=placed?rand(1.55,2.45):.28;}
     for(const o of obstacles)o.x-=speed*dt;
     for(const f of foods){f.x-=speed*dt;f.phase+=dt*4;}
     obstacles=obstacles.filter(o=>o.x+o.w>-30);foods=foods.filter(f=>f.x+f.w>-30);
@@ -153,12 +196,12 @@
       else b={x:o.x+11,y:o.y+10,w:o.w-22,h:o.h-18};
       if(hit(p,b)) {endGame();return;}
     }
-    for(let i=foods.length-1;i>=0;i--){const f=foods[i];const b={x:f.x+4,y:f.y+4,w:f.w-8,h:f.h-8};if(hit(p,b)){snacks++;foodBonus+=f.points;addParticles(f.x+f.w/2,f.y,f.emoji);foods.splice(i,1);}}
+    for(let i=foods.length-1;i>=0;i--){const f=foods[i];const b={x:f.x+4,y:f.y+4,w:f.w-8,h:f.h-8};if(hit(p,b)){snacks++;foodBonus+=f.points;addParticles(f.x+f.w/2,f.y,f.emoji);foods.splice(i,1);playSfx('pickup');}}
     for(const q of particles){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=430*dt;q.life-=dt;}
     particles=particles.filter(q=>q.life>0);
     scoreEl.textContent=String(score).padStart(5,'0');snacksEl.textContent=String(snacks);
   }
-  function playerBox(){return ducking?{x:raccoon.x+8,y:raccoon.y+29,w:56,h:31}:{x:raccoon.x+9,y:raccoon.y+10,w:50,h:53};}
+  function playerBox(){return ducking?{x:raccoon.x+16,y:GROUND-31,w:76,h:26}:{x:raccoon.x+18,y:raccoon.y+18,w:70,h:68};}
   function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
   function roundedRect(c,x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r);}
@@ -190,47 +233,39 @@
   function randDet(n,a,b){const z=Math.sin(n*127.1+12.7)*43758.5453;return a+(z-Math.floor(z))*(b-a);}
 
   function drawRaccoon(t){
-    const x=raccoon.x,y=raccoon.y+(raccoon.onGround?Math.sin(raccoon.anim*2)*1.5:0);
-    const run=Math.sin(raccoon.anim), crouch=ducking;
-    ctx.save();ctx.translate(x,y);
-    if(crouch)ctx.translate(0,20);
-    // shadow
-    ctx.fillStyle='#101c20';ctx.globalAlpha=.32;ctx.beginPath();ctx.ellipse(34,65,35,7,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
-    // striped fluffy tail
-    ctx.save();ctx.translate(15,43);ctx.rotate(-.22+run*.035);ctx.lineCap='round';ctx.lineWidth=22;ctx.strokeStyle='#7d8580';ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(-24,-15,-34,-4,-36,-22);ctx.stroke();ctx.lineWidth=7;ctx.strokeStyle='#303c42';for(let k=0;k<3;k++){ctx.beginPath();ctx.moveTo(-10-k*7,-7-k*1);ctx.lineTo(-17-k*7,-18-k*1);ctx.stroke();}ctx.restore();
-    // legs
-    ctx.strokeStyle='#38434a';ctx.lineWidth=10;ctx.lineCap='round';
-    const stride=crouch?0:run*10;
-    ctx.beginPath();ctx.moveTo(31,48);ctx.lineTo(26+stride,60);ctx.lineTo(20+stride,63);ctx.stroke();
-    ctx.beginPath();ctx.moveTo(47,48);ctx.lineTo(48-stride,59);ctx.lineTo(55-stride,63);ctx.stroke();
-    // body
-    ctx.fillStyle='#87908a';roundedRect(ctx,17,19,39,35,15);ctx.fill();
-    ctx.fillStyle='#d9d2bd';roundedRect(ctx,31,27,18,23,9);ctx.fill();
-    // arms
-    ctx.strokeStyle='#7b8580';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(23,29);ctx.lineTo(14,40+run*2);ctx.stroke();ctx.beginPath();ctx.moveTo(51,29);ctx.lineTo(58,38-run*2);ctx.stroke();
-    // head and ears
-    ctx.fillStyle='#87908a';ctx.beginPath();ctx.arc(43,17,22,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#d6a6a0';ctx.beginPath();ctx.arc(27,1,7,0,Math.PI*2);ctx.arc(58,1,7,0,Math.PI*2);ctx.fill();
-    // face mask
-    ctx.fillStyle='#303b42';ctx.beginPath();ctx.ellipse(43,20,20,10,0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#f3ead8';ctx.beginPath();ctx.ellipse(35,20,6,4,0,0,Math.PI*2);ctx.ellipse(51,20,6,4,0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#263239';ctx.beginPath();ctx.arc(36,19,2.3,0,Math.PI*2);ctx.arc(50,19,2.3,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#f0b7a4';ctx.beginPath();ctx.arc(43,26,3.2,0,Math.PI*2);ctx.fill();
-    ctx.strokeStyle='#39444a';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(43,29);ctx.quadraticCurveTo(39,33,36,30);ctx.moveTo(43,29);ctx.quadraticCurveTo(47,33,50,30);ctx.stroke();
-    // tiny eye glint
-    ctx.fillStyle='#fff';ctx.fillRect(35,18,1.5,1.5);ctx.fillRect(49,18,1.5,1.5);
+    const x=raccoon.x, y=raccoon.y;
+    const frameIndex = raccoon.onGround ? Math.floor(raccoon.anim*8)%4 : 1;
+    const sprite = raccoonSprites[frameIndex] || raccoonSprites[0];
+    // Soft foot shadow keeps the character grounded against the night-city scene.
+    ctx.save();
+    ctx.fillStyle='#08141a';ctx.globalAlpha=.4;ctx.beginPath();ctx.ellipse(x+51,GROUND+2,42,6,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+    if(sprite && sprite.complete && sprite.naturalWidth){
+      if(ducking){
+        ctx.drawImage(sprite,x-14,GROUND-68,104,68);
+      }else{
+        ctx.save();
+        if(!raccoon.onGround){ctx.translate(x+38,y+42);ctx.rotate(-.09);ctx.translate(-(x+38),-(y+42));}
+        ctx.drawImage(sprite,x-14,y-2,104,92);
+        ctx.restore();
+      }
+    }else{
+      // Small vector fallback while the image assets are loading.
+      ctx.fillStyle='#8b9290';roundedRect(ctx,x+17,y+20,63,47,20);ctx.fill();
+      ctx.fillStyle='#303b42';ctx.beginPath();ctx.ellipse(x+67,y+23,24,14,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#f3ead8';ctx.beginPath();ctx.arc(x+60,y+22,6,0,Math.PI*2);ctx.arc(x+77,y+22,6,0,Math.PI*2);ctx.fill();
+    }
     ctx.restore();
   }
   function drawBin(o){
-    ctx.save();ctx.translate(o.x,o.y);
-    ctx.fillStyle='#15252b';ctx.globalAlpha=.35;ctx.beginPath();ctx.ellipse(o.w/2,o.h+3,o.w*.55,6,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
-    // lid
-    ctx.fillStyle='#52656a';roundedRect(ctx,2,3,o.w-4,13,5);ctx.fill();ctx.fillStyle='#73827e';roundedRect(ctx,8,0,o.w-16,7,3);ctx.fill();
-    // body
-    ctx.fillStyle='#42616a';roundedRect(ctx,7,13,o.w-14,o.h-14,7);ctx.fill();
-    ctx.fillStyle='#314c55';ctx.fillRect(12,23,o.w-24,5);ctx.fillRect(12,37,o.w-24,5);
-    ctx.fillStyle='#91a19a';ctx.fillRect(15,17,4,o.h-23);ctx.fillRect(o.w-19,17,4,o.h-23);
-    ctx.fillStyle='#e3bd6f';roundedRect(ctx,o.w/2-7,o.h-17,14,8,3);ctx.fill();
+    ctx.save();
+    ctx.fillStyle='#101c22';ctx.globalAlpha=.38;ctx.beginPath();ctx.ellipse(o.x+o.w/2,GROUND+1,o.w*.57,6,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+    if(trashCanSprite.complete && trashCanSprite.naturalWidth){
+      ctx.drawImage(trashCanSprite,o.x-5,o.y-5,o.w+10,o.h+9);
+    }else{
+      ctx.fillStyle='#65747e';roundedRect(ctx,o.x+7,o.y+17,o.w-14,o.h-18,8);ctx.fill();
+      ctx.fillStyle='#abb5b8';roundedRect(ctx,o.x+3,o.y+3,o.w-6,17,7);ctx.fill();
+      ctx.strokeStyle='#273944';ctx.lineWidth=3;ctx.stroke();
+    }
     ctx.restore();
   }
   function drawPigeon(o,t){
@@ -258,6 +293,70 @@
       ctx.fillStyle='#f5dfb0';ctx.globalAlpha=.9;ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText('A hungry hero. A city full of snacks.',W/2,GROUND+64);ctx.globalAlpha=1;
     }
   }
+  function ensureAudio(){
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+    if(!AudioContextClass)return;
+    if(!audioCtx){
+      audioCtx=new AudioContextClass();
+      musicBus=audioCtx.createGain();musicBus.gain.value=.22;musicBus.connect(audioCtx.destination);
+      sfxBus=audioCtx.createGain();sfxBus.gain.value=.34;sfxBus.connect(audioCtx.destination);
+    }
+    if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+    if(!musicLoopTimer)musicLoopTimer=window.setInterval(scheduleMusic,90);
+  }
+  function tone(freq,when,duration,wave,volume,bus){
+    if(!audioCtx||!bus||!freq)return;
+    const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+    osc.type=wave||'triangle';osc.frequency.setValueAtTime(freq,when);
+    gain.gain.setValueAtTime(.0001,when);
+    gain.gain.exponentialRampToValueAtTime(Math.max(.0002,volume||.05),when+.018);
+    gain.gain.exponentialRampToValueAtTime(.0001,when+duration);
+    osc.connect(gain);gain.connect(bus);osc.start(when);osc.stop(when+duration+.03);
+  }
+  function scheduleMusic(){
+    if(!audioCtx||!musicEnabled||state!=='running')return;
+    const melody=[523.25,659.25,783.99,659.25,587.33,659.25,523.25,392,440,523.25,659.25,523.25,392,440,523.25,349.23];
+    const bass=[130.81,146.83,164.81,130.81,110.00,130.81,146.83,110.00];
+    const now=audioCtx.currentTime;
+    while(nextMusicTime<now+.32){
+      const step=musicStep%melody.length;
+      tone(melody[step],nextMusicTime,.16,'square',.026,musicBus);
+      if(step%2===0)tone(bass[(step/2)%bass.length],nextMusicTime,.34,'triangle',.055,musicBus);
+      nextMusicTime+=.22;musicStep++;
+    }
+  }
+  function playSfx(kind){
+    if(!sfxEnabled)return;
+    ensureAudio();if(!audioCtx)return;
+    const now=audioCtx.currentTime;
+    if(kind==='jump'){
+      tone(440,now,.11,'square',.12,sfxBus);tone(660,now+.07,.13,'triangle',.09,sfxBus);
+    }else if(kind==='land'){
+      tone(190,now,.075,'triangle',.045,sfxBus);
+    }else if(kind==='pickup'){
+      tone(660,now,.09,'square',.1,sfxBus);tone(880,now+.07,.1,'triangle',.11,sfxBus);tone(1046.5,now+.14,.14,'triangle',.09,sfxBus);
+    }else if(kind==='crash'){
+      tone(210,now,.2,'sawtooth',.12,sfxBus);tone(145,now+.1,.28,'triangle',.1,sfxBus);
+    }else if(kind==='start'){
+      tone(392,now,.09,'triangle',.06,sfxBus);tone(523.25,now+.08,.12,'triangle',.07,sfxBus);
+    }
+  }
+  function updateAudioButtons(){
+    musicToggle.setAttribute('aria-pressed',String(musicEnabled));
+    sfxToggle.setAttribute('aria-pressed',String(sfxEnabled));
+    musicToggle.innerHTML=`♫ <span>Music ${musicEnabled?'on':'off'}</span>`;
+    sfxToggle.innerHTML=`◖)) <span>FX ${sfxEnabled?'on':'off'}</span>`;
+    musicToggle.title=musicEnabled?'Turn music off':'Turn music on';
+    sfxToggle.title=sfxEnabled?'Turn sound effects off':'Turn sound effects on';
+  }
+  musicToggle.addEventListener('click',()=>{
+    musicEnabled=!musicEnabled;
+    if(musicEnabled){ensureAudio();musicStep=0;nextMusicTime=audioCtx?audioCtx.currentTime+.05:0;}
+    updateAudioButtons();
+  });
+  sfxToggle.addEventListener('click',()=>{sfxEnabled=!sfxEnabled;if(sfxEnabled)ensureAudio();updateAudioButtons();});
+  updateAudioButtons();
+
   function loop(now){
     const dt=Math.min(.032,(now-lastTime)/1000||0);lastTime=now;
     if(state==='running')update(dt);else if(state==='ready')elapsed=0;
@@ -265,19 +364,28 @@
   }
   function actionKey(e){
     if(['Space','ArrowUp','ArrowDown','KeyW','KeyS'].includes(e.code))e.preventDefault();
-    if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){if(!e.repeat)jump();}
+    if(e.code==='Space'){
+      if(e.repeat)return;
+      // Space is the only keyboard input that can begin or restart a run.
+      if(state==='ready'||state==='over')startGame();
+      else jump();
+      return;
+    }
+    // All non-Space keys are gameplay-only and are ignored outside a live run.
+    if(state!=='running')return;
+    if(e.code==='ArrowUp'||e.code==='KeyW'){if(!e.repeat)jump();}
     if(e.code==='ArrowDown'||e.code==='KeyS')setDuck(true);
   }
   function releaseKey(e){if(e.code==='ArrowDown'||e.code==='KeyS')setDuck(false);}
   window.addEventListener('keydown',actionKey,{passive:false});window.addEventListener('keyup',releaseKey);
-  startBtn.addEventListener('click',startGame);
+  startBtn.addEventListener('click',()=>{if(state==='ready')startGame();});
   $('jumpBtn').addEventListener('pointerdown',e=>{e.preventDefault();jump();$('jumpBtn').classList.add('pressed');});
   $('jumpBtn').addEventListener('pointerup',()=>$('jumpBtn').classList.remove('pressed'));
   $('jumpBtn').addEventListener('pointercancel',()=>$('jumpBtn').classList.remove('pressed'));
   const duckBtn=$('duckBtn');
   duckBtn.addEventListener('pointerdown',e=>{e.preventDefault();duckBtn.setPointerCapture(e.pointerId);setDuck(true);duckBtn.classList.add('pressed');});
   for(const ev of ['pointerup','pointercancel','lostpointercapture'])duckBtn.addEventListener(ev,()=>{setDuck(false);duckBtn.classList.remove('pressed');});
-  canvas.addEventListener('pointerdown',()=>{if(state!=='running')jump();});
+  // Clicking the canvas never starts or restarts a game; use Space or the ready-screen button.
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)lastTime=performance.now();else ducking=false;});
   requestAnimationFrame(now=>{lastTime=now;loop(now);});
 })();

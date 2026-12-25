@@ -1,30 +1,38 @@
 # Raccoon Rush — Midnight Snack Run
 
-A tiny endless runner built with vanilla HTML, CSS, and JavaScript. No build tools, libraries, image downloads, or server required.
+A tiny endless runner built with vanilla HTML, CSS, JavaScript, and original local sprite assets. No build tools, external libraries, audio downloads, or server required.
 
 ## Play locally
 
-Open `index.html` in a modern browser. (For development, a local static server is also fine.)
+Open `index.html` in a modern browser. (For development, a local static server is also fine.) Keep the `assets/` folder next to `index.html`.
 
 ## Controls
 
-- **Space / Up Arrow / W** — jump over trash cans
+- **Space** — start from the title screen, jump during a run, and the **only** key that restarts after game over
+- **Up Arrow / W** — jump during a live run only
 - **Down Arrow / S** — duck under swooping pigeons
-- **Touch** — use the Jump and Duck buttons below the game
+- **Touch** — use the Jump and Duck buttons below the game; touch controls never restart after game over
+- **Music / FX toggles** — mute or enable procedural background music and sound effects
 
-Collect food for bonus points. Your best score is saved in the browser using `localStorage`.
+The music and sound effects are synthesized in-browser with the Web Audio API; no music files or external audio services are used. Audio begins after the first user interaction because browsers restrict autoplay.
+
+Collect food for bonus points. Food placement checks for a generous horizontal safety zone around every hazard so a collectible is not placed right beside a trash can or pigeon. Your best score is saved in the browser using `localStorage`.
 
 ## Publish with GitHub Pages
 
-1. Create a new **public** repository on GitHub, for example `raccoon-rush`.
-2. Upload `index.html` and this `README.md` to the repository's root (not inside another folder).
-3. Open **Settings → Pages**.
-4. Under **Build and deployment**, choose **Deploy from a branch**.
-5. Select branch **main** and folder **/(root)**, then save.
-6. Wait for the Pages deployment to finish. GitHub will show the public URL in **Settings → Pages**, usually `https://YOUR-USERNAME.github.io/raccoon-rush/`.
+1. Upload `index.html`, `README.md`, and the complete `assets/` folder to the repository root.
+2. Open **Settings → Pages**.
+3. Under Build and deployment, choose **Deploy from a branch**.
+4. Select branch **main** and folder **/(root)**, then save.
+5. GitHub Pages will publish the updated game at the repository's public URL.
 
 Every time you upload a new version to the `main` branch, Pages will publish the update automatically.
 
+## Assets
+
+- `assets/raccoon-run-0.png` through `raccoon-run-3.png`: four-frame Raccoon A running animation
+- `assets/trash-can.svg`: illustrated classic galvanized metal trash can
+
 ## Customize
 
-All art is drawn directly on the canvas in `index.html`. Search for `drawRaccoon`, `drawPigeon`, and `drawBin` to adjust the sprites. Game tuning is near `spawnObstacle`, `spawnFood`, and the `update` function.
+All gameplay and drawing logic is in `index.html`. Search for `drawRaccoon`, `drawBin`, `spawnObstacle`, `spawnFood`, and `scheduleMusic` to adjust the game.
