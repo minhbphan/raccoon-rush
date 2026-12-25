@@ -10,8 +10,8 @@ Open `index.html` in a modern browser. (For development, a local static server i
 
 - **Space** — start from the title screen, jump during a run, and the **only** key that restarts after game over
 - **Up Arrow / W** — jump during a live run only
-- **Down Arrow / S** — duck under swooping pigeons
-- **Touch** — use the Jump and Duck buttons below the game; touch controls never restart after game over
+- **Down Arrow / S** — hold to crawl under swooping pigeons; duck in mid-air to dive back down faster
+- **Touch** — use the Jump and Duck buttons below the game; hold Duck to crawl or dive faster in mid-air. Touch controls never restart after game over
 - **Music / FX toggles** — mute or enable procedural background music and sound effects
 
 The music and sound effects are synthesized in-browser with the Web Audio API; no music files or external audio services are used. Audio begins after the first user interaction because browsers restrict autoplay.
