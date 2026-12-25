@@ -82,7 +82,7 @@
       <button class="control" id="jumpBtn">⬆ JUMP<span>Space / ↑</span></button>
       <button class="control" id="duckBtn">⬇ DUCK<span>Hold ↓</span></button>
     </div>
-    <div class="help"><div><b>Jump</b> over trash cans<br><b>Duck</b> under swooping pigeons</div><div style="text-align:right"><b>Collect</b> 🍔 🍕 🍎 for bonus points<br>Press <b>Space</b> to start or restart</div></div>
+    <div class="help"><div><b>Jump</b> over trash cans<br><b>Duck</b> under swooping pigeons or dive faster mid-air</div><div style="text-align:right"><b>Collect</b> 🍔 🍕 🍎 for bonus points<br>Press <b>Space</b> to start or restart</div></div>
     <p class="footer">A tiny alleyway adventure · No pigeons were bribed with fries in the making of this game</p>
   </main>
 
@@ -100,11 +100,14 @@
   let obstacles = [], foods = [], particles = [];
   let best = 0;
 
-  // Character sprites: four running frames, a dedicated crouch pose, and a matching bin.
+  // Character sprites: four running frames, a four-frame crawl cycle, and a matching bin.
   const raccoonSprites = Array.from({length:4}, (_,i) => {
     const img = new Image(); img.src = `assets/raccoon-run-${i}.png`; return img;
   });
   const raccoonDuckSprite = new Image(); raccoonDuckSprite.src = 'assets/raccoon-duck.png';
+  const raccoonCrawlSprites = Array.from({length:4}, (_,i) => {
+    const img = new Image(); img.src = `assets/raccoon-crawl-${i}.png`; return img;
+  });
   const raccoonGameOverSprite = new Image(); raccoonGameOverSprite.src = 'assets/raccoon-gameover.png';
   const trashCanSprite = new Image(); trashCanSprite.src = 'assets/trash-can.svg';
 
@@ -116,14 +119,14 @@
   try { best = Number(localStorage.getItem('raccoonRushBest') || 0); } catch (_) {}
   bestEl.textContent = String(best).padStart(5,'0');
 
-  const raccoon = { x:142, y:GROUND-90, vy:0, w:104, h:90, onGround:true, jumpLock:false, anim:0 };
+  const raccoon = { x:142, y:GROUND-90, vy:0, w:104, h:90, onGround:true, jumpLock:false, anim:0, crawlAnim:0 };
   const rand = (a,b) => a + Math.random()*(b-a);
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 
   function startGame(){
     state='running'; elapsed=distance=score=snacks=foodBonus=0; speed=330; spawnTimer=.85; foodTimer=1.1;
     obstacles=[]; foods=[]; particles=[]; ducking=false;
-    raccoon.y=GROUND-raccoon.h; raccoon.vy=0; raccoon.onGround=true; raccoon.anim=0;
+    raccoon.y=GROUND-raccoon.h; raccoon.vy=0; raccoon.onGround=true; raccoon.anim=0; raccoon.crawlAnim=0;
     scoreEl.textContent='00000'; snacksEl.textContent='0'; overlay.classList.add('hide');
     startBtn.classList.remove('hide');
     ensureAudio();
@@ -147,7 +150,15 @@
     if(state!=='running')return;
     if(raccoon.onGround){raccoon.vy=-735;raccoon.onGround=false;ducking=false;playSfx('jump');}
   }
-  function setDuck(value){ducking=value && state==='running' && raccoon.onGround;}
+  function setDuck(value){
+    const nextDuck = Boolean(value && state==='running');
+    if(nextDuck && !ducking){
+      raccoon.crawlAnim=0;
+      // A mid-air duck becomes a deliberate dive: a small downward kick plus stronger gravity.
+      if(!raccoon.onGround) raccoon.vy=Math.min(raccoon.vy+250,1100);
+    }
+    ducking=nextDuck;
+  }
   function tooCloseToFood(x,w){
     return foods.some(f => Math.abs((x+w/2)-(f.x+f.w/2)) < (w+f.w)/2 + FOOD_HAZARD_CLEARANCE);
   }
@@ -184,7 +195,14 @@
     elapsed+=dt; distance+=speed*dt; speed=Math.min(610,330+elapsed*7.3);
     score=Math.floor(distance/11)+foodBonus;
     raccoon.anim+=dt*(ducking?17:10.5);
-    if(!raccoon.onGround){raccoon.vy+=1900*dt;raccoon.y+=raccoon.vy*dt;if(raccoon.y>=GROUND-raccoon.h){raccoon.y=GROUND-raccoon.h;raccoon.vy=0;raccoon.onGround=true;playSfx('land');}}
+    if(ducking) raccoon.crawlAnim+=dt*7.5;
+    if(!raccoon.onGround){
+      const gravity=ducking?3700:1900;
+      const maxFallSpeed=ducking?1450:1100;
+      raccoon.vy=Math.min(raccoon.vy+gravity*dt,maxFallSpeed);
+      raccoon.y+=raccoon.vy*dt;
+      if(raccoon.y>=GROUND-raccoon.h){raccoon.y=GROUND-raccoon.h;raccoon.vy=0;raccoon.onGround=true;playSfx('land');}
+    }
     spawnTimer-=dt;
     if(spawnTimer<=0){const placed=spawnObstacle();spawnTimer=placed?rand(1.05,1.55)*Math.max(.72,390/speed):.22;}
     foodTimer-=dt;
@@ -204,7 +222,7 @@
     particles=particles.filter(q=>q.life>0);
     scoreEl.textContent=String(score).padStart(5,'0');snacksEl.textContent=String(snacks);
   }
-  function playerBox(){return ducking?{x:raccoon.x+16,y:GROUND-31,w:76,h:26}:{x:raccoon.x+18,y:raccoon.y+18,w:70,h:68};}
+  function playerBox(){return ducking?{x:raccoon.x+16,y:raccoon.y+raccoon.h-31,w:76,h:26}:{x:raccoon.x+18,y:raccoon.y+18,w:70,h:68};}
   function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
   function roundedRect(c,x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r);}
@@ -245,10 +263,22 @@
     if(state==='over' && raccoonGameOverSprite.complete && raccoonGameOverSprite.naturalWidth){
       // A dedicated game-over illustration gives Raccoon A clear X-shaped eyes.
       ctx.drawImage(raccoonGameOverSprite,x-14,y-2,104,92);
+    }else if(ducking && raccoonCrawlSprites.some(img=>img.complete && img.naturalWidth)){
+      // Cycle through four paw-and-tail poses; anchor the crawl to the raccoon's actual height
+      // so the same animation works both on the ground and during a mid-air dive.
+      const crawlIndex=Math.floor(raccoon.crawlAnim)%raccoonCrawlSprites.length;
+      const crawlSprite=raccoonCrawlSprites[crawlIndex].complete && raccoonCrawlSprites[crawlIndex].naturalWidth
+        ? raccoonCrawlSprites[crawlIndex] : raccoonCrawlSprites.find(img=>img.complete && img.naturalWidth);
+      if(crawlSprite){
+        const crawlHeight=58, crawlWidth=crawlHeight*(crawlSprite.naturalWidth/crawlSprite.naturalHeight);
+        const baseline=raccoon.y+raccoon.h;
+        ctx.drawImage(crawlSprite,x-14,baseline-crawlHeight,crawlWidth,crawlHeight);
+      }
     }else if(ducking && raccoonDuckSprite.complete && raccoonDuckSprite.naturalWidth){
-      // The dedicated crouch art keeps its natural proportions and rests on the ground.
+      // Keep the original crouch pose as a graceful fallback while crawl frames load.
       const duckHeight=54, duckWidth=duckHeight*(raccoonDuckSprite.naturalWidth/raccoonDuckSprite.naturalHeight);
-      ctx.drawImage(raccoonDuckSprite,x-14,GROUND-duckHeight+1,duckWidth,duckHeight);
+      const baseline=raccoon.y+raccoon.h;
+      ctx.drawImage(raccoonDuckSprite,x-14,baseline-duckHeight+1,duckWidth,duckHeight);
     }else if(sprite && sprite.complete && sprite.naturalWidth){
       ctx.save();
       if(!raccoon.onGround){ctx.translate(x+38,y+42);ctx.rotate(-.09);ctx.translate(-(x+38),-(y+42));}
