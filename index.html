@@ -100,10 +100,12 @@
   let obstacles = [], foods = [], particles = [];
   let best = 0;
 
-  // Original image sprites (four-frame run cycle + a matching galvanized bin).
+  // Character sprites: four running frames, a dedicated crouch pose, and a matching bin.
   const raccoonSprites = Array.from({length:4}, (_,i) => {
     const img = new Image(); img.src = `assets/raccoon-run-${i}.png`; return img;
   });
+  const raccoonDuckSprite = new Image(); raccoonDuckSprite.src = 'assets/raccoon-duck.png';
+  const raccoonGameOverSprite = new Image(); raccoonGameOverSprite.src = 'assets/raccoon-gameover.png';
   const trashCanSprite = new Image(); trashCanSprite.src = 'assets/trash-can.svg';
 
   // Procedural chiptune audio: no external tracks or audio files are required.
@@ -125,17 +127,18 @@
     scoreEl.textContent='00000'; snacksEl.textContent='0'; overlay.classList.add('hide');
     startBtn.classList.remove('hide');
     ensureAudio();
-    if(musicEnabled){musicStep=0;nextMusicTime=audioCtx ? audioCtx.currentTime+.06 : 0;}
+    // Background music owns its own page-level loop and is not restarted with each run.
     playSfx('start');
     lastTime=performance.now();
   }
   function endGame(){
     if(state!=='running') return;
     state='over';
+    ducking=false;
     if(score>best){best=score;try{localStorage.setItem('raccoonRushBest',String(best));}catch(_){}bestEl.textContent=String(best).padStart(5,'0');}
     $('panelEmoji').textContent='🦝💫';
     $('panelTitle').textContent='Snack run over!';
-    $('panelText').textContent=`You grabbed ${snacks} snack${snacks===1?'':'s'} and scored ${score.toLocaleString()}. Press SPACE to restart. Other keys and the on-screen controls will not restart the run.`;
+    $('panelText').textContent=`You grabbed ${snacks} snack${snacks===1?'':'s'} and scored ${score.toLocaleString()}. Press SPACE to restart.`;
     startBtn.classList.add('hide');
     overlay.classList.remove('hide');
     playSfx('crash');
@@ -180,7 +183,7 @@
   function update(dt){
     elapsed+=dt; distance+=speed*dt; speed=Math.min(610,330+elapsed*7.3);
     score=Math.floor(distance/11)+foodBonus;
-    raccoon.anim+=dt*(ducking?17:13);
+    raccoon.anim+=dt*(ducking?17:10.5);
     if(!raccoon.onGround){raccoon.vy+=1900*dt;raccoon.y+=raccoon.vy*dt;if(raccoon.y>=GROUND-raccoon.h){raccoon.y=GROUND-raccoon.h;raccoon.vy=0;raccoon.onGround=true;playSfx('land');}}
     spawnTimer-=dt;
     if(spawnTimer<=0){const placed=spawnObstacle();spawnTimer=placed?rand(1.05,1.55)*Math.max(.72,390/speed):.22;}
@@ -234,20 +237,23 @@
 
   function drawRaccoon(t){
     const x=raccoon.x, y=raccoon.y;
-    const frameIndex = raccoon.onGround ? Math.floor(raccoon.anim*8)%4 : 1;
+    const frameIndex = state==='over' ? 0 : (raccoon.onGround ? Math.floor(raccoon.anim*8)%4 : 1);
     const sprite = raccoonSprites[frameIndex] || raccoonSprites[0];
     // Soft foot shadow keeps the character grounded against the night-city scene.
     ctx.save();
     ctx.fillStyle='#08141a';ctx.globalAlpha=.4;ctx.beginPath();ctx.ellipse(x+51,GROUND+2,42,6,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
-    if(sprite && sprite.complete && sprite.naturalWidth){
-      if(ducking){
-        ctx.drawImage(sprite,x-14,GROUND-68,104,68);
-      }else{
-        ctx.save();
-        if(!raccoon.onGround){ctx.translate(x+38,y+42);ctx.rotate(-.09);ctx.translate(-(x+38),-(y+42));}
-        ctx.drawImage(sprite,x-14,y-2,104,92);
-        ctx.restore();
-      }
+    if(state==='over' && raccoonGameOverSprite.complete && raccoonGameOverSprite.naturalWidth){
+      // A dedicated game-over illustration gives Raccoon A clear X-shaped eyes.
+      ctx.drawImage(raccoonGameOverSprite,x-14,y-2,104,92);
+    }else if(ducking && raccoonDuckSprite.complete && raccoonDuckSprite.naturalWidth){
+      // The dedicated crouch art keeps its natural proportions and rests on the ground.
+      const duckHeight=54, duckWidth=duckHeight*(raccoonDuckSprite.naturalWidth/raccoonDuckSprite.naturalHeight);
+      ctx.drawImage(raccoonDuckSprite,x-14,GROUND-duckHeight+1,duckWidth,duckHeight);
+    }else if(sprite && sprite.complete && sprite.naturalWidth){
+      ctx.save();
+      if(!raccoon.onGround){ctx.translate(x+38,y+42);ctx.rotate(-.09);ctx.translate(-(x+38),-(y+42));}
+      ctx.drawImage(sprite,x-14,y-2,104,92);
+      ctx.restore();
     }else{
       // Small vector fallback while the image assets are loading.
       ctx.fillStyle='#8b9290';roundedRect(ctx,x+17,y+20,63,47,20);ctx.fill();
@@ -300,6 +306,7 @@
       audioCtx=new AudioContextClass();
       musicBus=audioCtx.createGain();musicBus.gain.value=.22;musicBus.connect(audioCtx.destination);
       sfxBus=audioCtx.createGain();sfxBus.gain.value=.34;sfxBus.connect(audioCtx.destination);
+      nextMusicTime=audioCtx.currentTime+.06;
     }
     if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
     if(!musicLoopTimer)musicLoopTimer=window.setInterval(scheduleMusic,90);
@@ -314,7 +321,8 @@
     osc.connect(gain);gain.connect(bus);osc.start(when);osc.stop(when+duration+.03);
   }
   function scheduleMusic(){
-    if(!audioCtx||!musicEnabled||state!=='running')return;
+    // Music is page-scoped: it continues on the title screen, during a run, and after game over.
+    if(!audioCtx||!musicEnabled)return;
     const melody=[523.25,659.25,783.99,659.25,587.33,659.25,523.25,392,440,523.25,659.25,523.25,392,440,523.25,349.23];
     const bass=[130.81,146.83,164.81,130.81,110.00,130.81,146.83,110.00];
     const now=audioCtx.currentTime;
@@ -351,11 +359,22 @@
   }
   musicToggle.addEventListener('click',()=>{
     musicEnabled=!musicEnabled;
-    if(musicEnabled){ensureAudio();musicStep=0;nextMusicTime=audioCtx?audioCtx.currentTime+.05:0;}
+    if(musicEnabled){
+      ensureAudio();
+      if(audioCtx){nextMusicTime=audioCtx.currentTime+.05;musicBus.gain.setTargetAtTime(.22,audioCtx.currentTime,.015);}
+    }else if(audioCtx && musicBus){
+      // Mute any notes already queued by the scheduler as well as future notes.
+      musicBus.gain.setTargetAtTime(0,audioCtx.currentTime,.015);
+    }
     updateAudioButtons();
   });
   sfxToggle.addEventListener('click',()=>{sfxEnabled=!sfxEnabled;if(sfxEnabled)ensureAudio();updateAudioButtons();});
   updateAudioButtons();
+
+  // Browsers require a user gesture before Web Audio can start. Unlock the music on the
+  // first page interaction, then let its scheduler run independently of game state.
+  window.addEventListener('pointerdown',()=>{if(musicEnabled)ensureAudio();},{once:true});
+  window.addEventListener('keydown',()=>{if(musicEnabled)ensureAudio();},{once:true});
 
   function loop(now){
     const dt=Math.min(.032,(now-lastTime)/1000||0);lastTime=now;
