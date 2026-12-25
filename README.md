@@ -2,6 +2,8 @@
 
 A tiny endless runner built with vanilla HTML, CSS, JavaScript, and original local sprite assets. No build tools, external libraries, audio downloads, or server required.
 
+## [Play online]([url](https://minhbphan.github.io/raccoon-rush/))
+
 ## Play locally
 
 Open `index.html` in a modern browser. (For development, a local static server is also fine.) Keep the `assets/` folder next to `index.html`.
