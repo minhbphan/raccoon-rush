@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#17232b">
+  <meta name="description" content="Help a hungry little raccoon dash through the city, dodge pigeons and trash cans, and collect tasty leftovers!">
+  <title>Raccoon Rush — Midnight Snack Run</title>
+  <style>
+    :root { color-scheme: dark; --ink:#f8f2e8; --muted:#b7c4c7; --pink:#ffb6a7; --gold:#ffd56a; }
+    * { box-sizing:border-box; }
+    html,body { margin:0; min-height:100%; background:#111c24; color:var(--ink); font-family:ui-rounded,"Trebuchet MS",system-ui,sans-serif; }
+    body { display:flex; justify-content:center; padding:24px 14px 30px; }
+    .wrap { width:min(100%,1000px); }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 4px 14px; }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .logo { width:48px;height:48px;display:grid;place-items:center;border-radius:15px;background:#263944;border:1px solid #48616b;font-size:28px;box-shadow:0 5px 0 #0b1319; }
+    h1 { margin:0;font-size:clamp(20px,4vw,30px);letter-spacing:.02em;line-height:1.05; }
+    .subtitle { margin:4px 0 0;color:var(--muted);font-size:13px; }
+    .highscore { text-align:right;color:var(--muted);font-size:11px;letter-spacing:.12em;text-transform:uppercase; }
+    .highscore strong { display:block;color:var(--gold);font-size:20px;letter-spacing:0; }
+    .game-shell { position:relative;overflow:hidden;border:1px solid #49616a;border-radius:22px;background:#172b35;box-shadow:0 18px 45px #0007, inset 0 1px #ffffff15; }
+    canvas { display:block;width:100%;height:auto;aspect-ratio:960/390;touch-action:pan-y; }
+    .hud { position:absolute;top:14px;left:16px;right:16px;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 2px 5px #071118; }
+    .hud .score {font-size:13px;color:#e8eee9;letter-spacing:.11em;text-transform:uppercase;}
+    .hud strong { color:#fff1bf;font-size:20px;margin-left:5px;letter-spacing:0; }
+    .overlay { position:absolute;inset:0;display:grid;place-items:center;padding:20px;background:linear-gradient(#0d1a2299,#0d1a22aa); }
+    .panel { width:min(92%,440px);text-align:center;padding:24px 24px 20px;border-radius:20px;background:#1b303b;border:1px solid #54707a;box-shadow:0 15px 35px #0008; }
+    .panel .emoji {font-size:44px;line-height:1.2;}
+    .panel h2 {font-size:clamp(23px,5vw,32px);margin:8px 0 7px;}
+    .panel p {margin:0 auto 17px;max-width:340px;color:#c6d1d0;line-height:1.5;font-size:14px;}
+    button {font:inherit;cursor:pointer;border:0;touch-action:manipulation;}
+    .primary {background:var(--gold);color:#28313a;padding:12px 24px;border-radius:999px;font-weight:900;box-shadow:0 4px 0 #c59d42;transition:transform .08s,box-shadow .08s;}
+    .primary:active {transform:translateY(3px);box-shadow:0 1px 0 #c59d42;}
+    .hide {display:none!important;}
+    .controls {display:flex;justify-content:center;gap:12px;margin:14px 0 12px;}
+    .control {flex:1;max-width:220px;padding:13px 12px;border-radius:15px;background:#263c47;color:#f7f2e8;border:1px solid #506873;box-shadow:0 4px 0 #101d25;font-weight:900;letter-spacing:.08em;user-select:none;-webkit-user-select:none;}
+    .control span {display:block;font-size:10px;color:#b7c4c7;font-weight:600;letter-spacing:.04em;margin-top:3px;}
+    .control:active,.control.pressed {transform:translateY(3px);box-shadow:0 1px 0 #101d25;background:#385360;}
+    .help {display:flex;justify-content:space-between;gap:14px;color:#aebdc0;font-size:12px;line-height:1.5;padding:0 5px;}
+    .help b {color:#edf0e7;}
+    .footer {text-align:center;color:#82969c;font-size:11px;margin-top:18px;}
+    @media(max-width:560px){body{padding:15px 9px 24px}.logo{width:42px;height:42px}.subtitle{font-size:11px}.highscore{font-size:9px}.highscore strong{font-size:17px}.hud{top:9px;left:11px;right:11px}.hud .score{font-size:10px}.hud strong{font-size:16px}.panel{padding:18px 16px}.panel p{font-size:13px}.help{font-size:11px}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo" aria-hidden="true">🦝</div>
+        <div><h1>Raccoon Rush</h1><p class="subtitle">Midnight Snack Run</p></div>
+      </div>
+      <div class="highscore">Personal best<strong id="bestTop">00000</strong></div>
+    </header>
+
+    <section class="game-shell" aria-label="Raccoon Rush game">
+      <canvas id="game" width="960" height="390" aria-label="A raccoon running through a moonlit city. Jump over trash cans and duck under pigeons."></canvas>
+      <div class="hud"><div class="score">Score <strong id="score">00000</strong></div><div class="score">Snacks <strong id="snacks">0</strong></div></div>
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <div class="emoji" id="panelEmoji">🦝🍕</div>
+          <h2 id="panelTitle">The city is your buffet.</h2>
+          <p id="panelText">Dash into the night, dodge grumpy pigeons and runaway trash cans, and scoop up every tasty leftover.</p>
+          <button class="primary" id="startBtn">Start snackin’</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="controls" aria-label="Touch controls">
+      <button class="control" id="jumpBtn">⬆ JUMP<span>Space / ↑</span></button>
+      <button class="control" id="duckBtn">⬇ DUCK<span>Hold ↓</span></button>
+    </div>
+    <div class="help"><div><b>Jump</b> over trash cans<br><b>Duck</b> under swooping pigeons</div><div style="text-align:right"><b>Collect</b> 🍔 🍕 🍎 for bonus points<br>Press <b>Space</b> to start or restart</div></div>
+    <p class="footer">A tiny alleyway adventure · No pigeons were bribed with fries in the making of this game</p>
+  </main>
+
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height, GROUND = 316;
+  const $ = id => document.getElementById(id);
+  const scoreEl = $('score'), snacksEl = $('snacks'), bestEl = $('bestTop');
+  const overlay = $('overlay'), startBtn = $('startBtn');
+  let state = 'ready', lastTime = 0, elapsed = 0, distance = 0, score = 0, snacks = 0, foodBonus = 0;
+  let speed = 330, spawnTimer = 0.8, foodTimer = 1.1, ducking = false;
+  let obstacles = [], foods = [], particles = [];
+  let best = 0;
+  try { best = Number(localStorage.getItem('raccoonRushBest') || 0); } catch (_) {}
+  bestEl.textContent = String(best).padStart(5,'0');
+
+  const raccoon = { x:142, y:GROUND-65, vy:0, w:66, h:65, onGround:true, jumpLock:false, anim:0 };
+  const rand = (a,b) => a + Math.random()*(b-a);
+  const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+
+  function startGame(){
+    state='running'; elapsed=distance=score=snacks=foodBonus=0; speed=330; spawnTimer=.85; foodTimer=1.1;
+    obstacles=[]; foods=[]; particles=[]; ducking=false;
+    raccoon.y=GROUND-raccoon.h; raccoon.vy=0; raccoon.onGround=true; raccoon.anim=0;
+    scoreEl.textContent='00000'; snacksEl.textContent='0'; overlay.classList.add('hide');
+    lastTime=performance.now();
+  }
+  function endGame(){
+    if(state!=='running') return;
+    state='over';
+    if(score>best){best=score;try{localStorage.setItem('raccoonRushBest',String(best));}catch(_){}bestEl.textContent=String(best).padStart(5,'0');}
+    $('panelEmoji').textContent='🦝💫'; $('panelTitle').textContent='Snack run over!';
+    $('panelText').textContent=`You grabbed ${snacks} snack${snacks===1?'':'s'} and scored ${score.toLocaleString()}. The alley will be here when you’re ready for another run.`;
+    startBtn.textContent='Run it back'; overlay.classList.remove('hide');
+  }
+  function jump(){
+    if(state==='ready'||state==='over'){startGame();return;}
+    if(state!=='running')return;
+    if(raccoon.onGround){raccoon.vy=-735;raccoon.onGround=false;ducking=false;}
+  }
+  function setDuck(value){ducking=value && state==='running' && raccoon.onGround;}
+  function addParticles(x,y,emoji){
+    for(let i=0;i<7;i++) particles.push({x,y,vx:rand(-95,95),vy:rand(-170,-40),life:.65,max:.65,emoji});
+  }
+  function spawnObstacle(){
+    const pigeon = Math.random()<.48;
+    if(pigeon){
+      const low = Math.random()<.55;
+      obstacles.push({type:'pigeon',x:W+30,y:low?GROUND-73:GROUND-86,w:68,h:43,phase:rand(0,6.28),low});
+    }else{
+      const tall = Math.random()<.25;
+      obstacles.push({type:'bin',x:W+30,y:GROUND-(tall?78:65),w:tall?62:70,h:tall?78:65,tall,phase:rand(0,6.28)});
+    }
+  }
+  function spawnFood(){
+    const types=[{emoji:'🍔',points:25},{emoji:'🍕',points:20},{emoji:'🍎',points:15},{emoji:'🍟',points:20},{emoji:'🥪',points:25}];
+    const f=types[Math.floor(Math.random()*types.length)];
+    foods.push({type:'food',emoji:f.emoji,points:f.points,x:W+20,y:rand(GROUND-142,GROUND-78),w:34,h:34,phase:rand(0,6.28)});
+  }
+
+  function update(dt){
+    elapsed+=dt; distance+=speed*dt; speed=Math.min(610,330+elapsed*7.3);
+    score=Math.floor(distance/11)+foodBonus;
+    raccoon.anim+=dt*(ducking?17:13);
+    if(!raccoon.onGround){raccoon.vy+=1900*dt;raccoon.y+=raccoon.vy*dt;if(raccoon.y>=GROUND-raccoon.h){raccoon.y=GROUND-raccoon.h;raccoon.vy=0;raccoon.onGround=true;}}
+    spawnTimer-=dt;
+    if(spawnTimer<=0){spawnObstacle();spawnTimer=rand(.95,1.48)*Math.max(.72,390/speed);}
+    foodTimer-=dt;
+    if(foodTimer<=0){spawnFood();foodTimer=rand(1.45,2.4);}
+    for(const o of obstacles)o.x-=speed*dt;
+    for(const f of foods){f.x-=speed*dt;f.phase+=dt*4;}
+    obstacles=obstacles.filter(o=>o.x+o.w>-30);foods=foods.filter(f=>f.x+f.w>-30);
+    const p=playerBox();
+    for(const o of obstacles){
+      let b;
+      if(o.type==='bin') b={x:o.x+12,y:o.y+8,w:o.w-22,h:o.h-9};
+      else b={x:o.x+11,y:o.y+10,w:o.w-22,h:o.h-18};
+      if(hit(p,b)) {endGame();return;}
+    }
+    for(let i=foods.length-1;i>=0;i--){const f=foods[i];const b={x:f.x+4,y:f.y+4,w:f.w-8,h:f.h-8};if(hit(p,b)){snacks++;foodBonus+=f.points;addParticles(f.x+f.w/2,f.y,f.emoji);foods.splice(i,1);}}
+    for(const q of particles){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=430*dt;q.life-=dt;}
+    particles=particles.filter(q=>q.life>0);
+    scoreEl.textContent=String(score).padStart(5,'0');snacksEl.textContent=String(snacks);
+  }
+  function playerBox(){return ducking?{x:raccoon.x+8,y:raccoon.y+29,w:56,h:31}:{x:raccoon.x+9,y:raccoon.y+10,w:50,h:53};}
+  function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+
+  function roundedRect(c,x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r);}
+  function drawBackground(t){
+    const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#142632');sky.addColorStop(.62,'#34515b');sky.addColorStop(1,'#d18c71');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+    // moon and tiny stars
+    ctx.fillStyle='#f8e9bd';ctx.beginPath();ctx.arc(785,83,29,0,Math.PI*2);ctx.fill();ctx.fillStyle='#263b45';ctx.beginPath();ctx.arc(797,73,27,0,Math.PI*2);ctx.fill();
+    for(let i=0;i<34;i++){const x=(i*173+20)%W,y=22+(i*47)%145;ctx.fillStyle=`rgba(255,239,190,${.25+.55*(.5+.5*Math.sin(t*1.4+i))})`;ctx.fillRect(x,y,2,2);}
+    // distant skyline
+    for(let layer=0;layer<2;layer++){
+      const par=layer?0.12:0.22, base=layer?GROUND-33:GROUND-12, color=layer?'#29424b':'#203842';
+      for(let i=-1;i<12;i++){
+        const bw=layer?randDet(i,78,116):randDet(i+30,58,92), bx=((i*112-distance*par)%((W+120))+(W+120))%(W+120)-50, bh=layer?randDet(i+9,95,163):randDet(i+49,62,128);
+        ctx.fillStyle=color;ctx.fillRect(bx,base-bh,bw,bh);
+        ctx.fillStyle=layer?'#e5bd76':'#f0c887';
+        for(let wy=base-bh+16;wy<base-12;wy+=22)for(let wx=bx+12;wx<bx+bw-8;wx+=20){if(((Math.floor(wx/20)+Math.floor(wy/20)+i)&2)!==0)ctx.fillRect(wx,wy,5,8);}
+        if(layer&&i%3===0){ctx.fillStyle='#b8c3b1';ctx.fillRect(bx+bw*.5-2,base-bh-17,4,17);}
+      }
+    }
+    // sidewalk and street
+    ctx.fillStyle='#27363b';ctx.fillRect(0,GROUND,W,H-GROUND);
+    ctx.fillStyle='#526266';ctx.fillRect(0,GROUND,W,5);
+    ctx.fillStyle='#d2a17a';ctx.fillRect(0,GROUND+5,W,3);
+    const offset=-(distance*.95%90);
+    for(let x=offset;x<W;x+=90){ctx.fillStyle='#3c5054';ctx.fillRect(x,GROUND+33,48,3);}
+    // alley puddles / tiny litter
+    for(let i=0;i<12;i++){const x=((i*97-distance*.58)%(W+60)+(W+60))%(W+60)-30;ctx.fillStyle=i%2?'#657b7a':'#b77f68';ctx.globalAlpha=.35;ctx.beginPath();ctx.ellipse(x,GROUND+58+(i%3)*9,randDet(i,5,13),2,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;}
+  }
+  function randDet(n,a,b){const z=Math.sin(n*127.1+12.7)*43758.5453;return a+(z-Math.floor(z))*(b-a);}
+
+  function drawRaccoon(t){
+    const x=raccoon.x,y=raccoon.y+(raccoon.onGround?Math.sin(raccoon.anim*2)*1.5:0);
+    const run=Math.sin(raccoon.anim), crouch=ducking;
+    ctx.save();ctx.translate(x,y);
+    if(crouch)ctx.translate(0,20);
+    // shadow
+    ctx.fillStyle='#101c20';ctx.globalAlpha=.32;ctx.beginPath();ctx.ellipse(34,65,35,7,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+    // striped fluffy tail
+    ctx.save();ctx.translate(15,43);ctx.rotate(-.22+run*.035);ctx.lineCap='round';ctx.lineWidth=22;ctx.strokeStyle='#7d8580';ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(-24,-15,-34,-4,-36,-22);ctx.stroke();ctx.lineWidth=7;ctx.strokeStyle='#303c42';for(let k=0;k<3;k++){ctx.beginPath();ctx.moveTo(-10-k*7,-7-k*1);ctx.lineTo(-17-k*7,-18-k*1);ctx.stroke();}ctx.restore();
+    // legs
+    ctx.strokeStyle='#38434a';ctx.lineWidth=10;ctx.lineCap='round';
+    const stride=crouch?0:run*10;
+    ctx.beginPath();ctx.moveTo(31,48);ctx.lineTo(26+stride,60);ctx.lineTo(20+stride,63);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(47,48);ctx.lineTo(48-stride,59);ctx.lineTo(55-stride,63);ctx.stroke();
+    // body
+    ctx.fillStyle='#87908a';roundedRect(ctx,17,19,39,35,15);ctx.fill();
+    ctx.fillStyle='#d9d2bd';roundedRect(ctx,31,27,18,23,9);ctx.fill();
+    // arms
+    ctx.strokeStyle='#7b8580';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(23,29);ctx.lineTo(14,40+run*2);ctx.stroke();ctx.beginPath();ctx.moveTo(51,29);ctx.lineTo(58,38-run*2);ctx.stroke();
+    // head and ears
+    ctx.fillStyle='#87908a';ctx.beginPath();ctx.arc(43,17,22,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#d6a6a0';ctx.beginPath();ctx.arc(27,1,7,0,Math.PI*2);ctx.arc(58,1,7,0,Math.PI*2);ctx.fill();
+    // face mask
+    ctx.fillStyle='#303b42';ctx.beginPath();ctx.ellipse(43,20,20,10,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#f3ead8';ctx.beginPath();ctx.ellipse(35,20,6,4,0,0,Math.PI*2);ctx.ellipse(51,20,6,4,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#263239';ctx.beginPath();ctx.arc(36,19,2.3,0,Math.PI*2);ctx.arc(50,19,2.3,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#f0b7a4';ctx.beginPath();ctx.arc(43,26,3.2,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#39444a';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(43,29);ctx.quadraticCurveTo(39,33,36,30);ctx.moveTo(43,29);ctx.quadraticCurveTo(47,33,50,30);ctx.stroke();
+    // tiny eye glint
+    ctx.fillStyle='#fff';ctx.fillRect(35,18,1.5,1.5);ctx.fillRect(49,18,1.5,1.5);
+    ctx.restore();
+  }
+  function drawBin(o){
+    ctx.save();ctx.translate(o.x,o.y);
+    ctx.fillStyle='#15252b';ctx.globalAlpha=.35;ctx.beginPath();ctx.ellipse(o.w/2,o.h+3,o.w*.55,6,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+    // lid
+    ctx.fillStyle='#52656a';roundedRect(ctx,2,3,o.w-4,13,5);ctx.fill();ctx.fillStyle='#73827e';roundedRect(ctx,8,0,o.w-16,7,3);ctx.fill();
+    // body
+    ctx.fillStyle='#42616a';roundedRect(ctx,7,13,o.w-14,o.h-14,7);ctx.fill();
+    ctx.fillStyle='#314c55';ctx.fillRect(12,23,o.w-24,5);ctx.fillRect(12,37,o.w-24,5);
+    ctx.fillStyle='#91a19a';ctx.fillRect(15,17,4,o.h-23);ctx.fillRect(o.w-19,17,4,o.h-23);
+    ctx.fillStyle='#e3bd6f';roundedRect(ctx,o.w/2-7,o.h-17,14,8,3);ctx.fill();
+    ctx.restore();
+  }
+  function drawPigeon(o,t){
+    ctx.save();ctx.translate(o.x,o.y+Math.sin(t*9+o.phase)*5);
+    ctx.fillStyle='#263740';ctx.beginPath();ctx.ellipse(34,23,24,14,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#71827c';ctx.beginPath();ctx.ellipse(27,16,17,9,-.3+Math.sin(t*12+o.phase)*.25,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#566a69';ctx.beginPath();ctx.moveTo(13,23);ctx.lineTo(0,12);ctx.lineTo(6,30);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#879991';ctx.beginPath();ctx.arc(51,12,10,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#e2b67c';ctx.beginPath();ctx.moveTo(59,12);ctx.lineTo(68,15);ctx.lineTo(59,18);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#f6e5c6';ctx.beginPath();ctx.arc(54,10,2,0,Math.PI*2);ctx.fill();ctx.fillStyle='#25343b';ctx.beginPath();ctx.arc(55,10,1,0,Math.PI*2);ctx.fill();
+    // wing flap
+    ctx.strokeStyle='#b5c1b3';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(25,18);ctx.quadraticCurveTo(33,Math.sin(t*12+o.phase)*12+2,43,18);ctx.stroke();
+    ctx.restore();
+  }
+  function draw(){
+    const t=elapsed;
+    drawBackground(t);
+    // decorative fire escape line
+    ctx.strokeStyle='#152a32';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(0,GROUND-115);ctx.lineTo(112,GROUND-115);ctx.lineTo(112,GROUND-55);ctx.moveTo(80,GROUND-115);ctx.lineTo(80,GROUND-90);ctx.stroke();
+    for(const f of foods){ctx.save();ctx.translate(f.x,f.y+Math.sin(t*5+f.phase)*5);ctx.font='29px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.shadowColor='#ffe39b';ctx.shadowBlur=10;ctx.fillText(f.emoji,17,17);ctx.restore();}
+    for(const o of obstacles){if(o.type==='bin')drawBin(o);else drawPigeon(o,t);}
+    drawRaccoon(t);
+    for(const q of particles){ctx.globalAlpha=clamp(q.life/q.max,0,1);ctx.font='19px system-ui';ctx.fillText(q.emoji,q.x,q.y);ctx.globalAlpha=1;}
+    if(state==='ready'){
+      ctx.fillStyle='#f5dfb0';ctx.globalAlpha=.9;ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText('A hungry hero. A city full of snacks.',W/2,GROUND+64);ctx.globalAlpha=1;
+    }
+  }
+  function loop(now){
+    const dt=Math.min(.032,(now-lastTime)/1000||0);lastTime=now;
+    if(state==='running')update(dt);else if(state==='ready')elapsed=0;
+    draw();requestAnimationFrame(loop);
+  }
+  function actionKey(e){
+    if(['Space','ArrowUp','ArrowDown','KeyW','KeyS'].includes(e.code))e.preventDefault();
+    if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){if(!e.repeat)jump();}
+    if(e.code==='ArrowDown'||e.code==='KeyS')setDuck(true);
+  }
+  function releaseKey(e){if(e.code==='ArrowDown'||e.code==='KeyS')setDuck(false);}
+  window.addEventListener('keydown',actionKey,{passive:false});window.addEventListener('keyup',releaseKey);
+  startBtn.addEventListener('click',startGame);
+  $('jumpBtn').addEventListener('pointerdown',e=>{e.preventDefault();jump();$('jumpBtn').classList.add('pressed');});
+  $('jumpBtn').addEventListener('pointerup',()=>$('jumpBtn').classList.remove('pressed'));
+  $('jumpBtn').addEventListener('pointercancel',()=>$('jumpBtn').classList.remove('pressed'));
+  const duckBtn=$('duckBtn');
+  duckBtn.addEventListener('pointerdown',e=>{e.preventDefault();duckBtn.setPointerCapture(e.pointerId);setDuck(true);duckBtn.classList.add('pressed');});
+  for(const ev of ['pointerup','pointercancel','lostpointercapture'])duckBtn.addEventListener(ev,()=>{setDuck(false);duckBtn.classList.remove('pressed');});
+  canvas.addEventListener('pointerdown',()=>{if(state!=='running')jump();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)lastTime=performance.now();else ducking=false;});
+  requestAnimationFrame(now=>{lastTime=now;loop(now);});
+})();
+</script>
+</body>
+</html>
