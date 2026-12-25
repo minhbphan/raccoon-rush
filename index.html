@@ -255,7 +255,7 @@
 
   function drawRaccoon(t){
     const x=raccoon.x, y=raccoon.y;
-    const frameIndex = state==='over' ? 0 : (raccoon.onGround ? Math.floor(raccoon.anim*8)%4 : 1);
+    const frameIndex = state==='over' ? 0 : (raccoon.onGround ? Math.floor(raccoon.anim)%4 : 1);
     const sprite = raccoonSprites[frameIndex] || raccoonSprites[0];
     // Soft foot shadow keeps the character grounded against the night-city scene.
     ctx.save();
