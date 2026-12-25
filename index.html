@@ -79,10 +79,10 @@
     </section>
 
     <div class="controls" aria-label="Touch controls">
-      <button class="control" id="jumpBtn">⬆ JUMP<span>Space / ↑</span></button>
+      <button class="control" id="jumpBtn">⬆ JUMP<span>Hold Space / ↑ for height</span></button>
       <button class="control" id="duckBtn">⬇ DUCK<span>Hold ↓</span></button>
     </div>
-    <div class="help"><div><b>Jump</b> over trash cans<br><b>Duck</b> under swooping pigeons or dive faster mid-air</div><div style="text-align:right"><b>Collect</b> 🍔 🍕 🍎 for bonus points<br>Press <b>Space</b> to start or restart</div></div>
+    <div class="help"><div><b>Jump</b> over trash cans · hold to extend your jump<br><b>Duck</b> under pigeons or dive faster mid-air</div><div style="text-align:right"><b>Collect</b> snacks for +5 points each<br>High snacks need a jump; low snacks can be grabbed while running</div></div>
     <p class="footer">A tiny alleyway adventure · No pigeons were bribed with fries in the making of this game</p>
   </main>
 
@@ -95,9 +95,10 @@
   const $ = id => document.getElementById(id);
   const scoreEl = $('score'), snacksEl = $('snacks'), bestEl = $('bestTop');
   const overlay = $('overlay'), startBtn = $('startBtn');
-  let state = 'ready', lastTime = 0, elapsed = 0, distance = 0, score = 0, snacks = 0, foodBonus = 0;
-  let speed = 330, spawnTimer = 0.8, foodTimer = 1.1, ducking = false;
+  let state = 'ready', lastTime = 0, elapsed = 0, distance = 0, score = 0, snacks = 0;
+  let speed = 330, spawnTimer = 0.8, foodTimer = 1.1, ducking = false, jumpHeld = false;
   let obstacles = [], foods = [], particles = [];
+  let lastBinSpawnDistance = -Infinity;
   let best = 0;
 
   // Character sprites: four running frames, a four-frame crawl cycle, and a matching bin.
@@ -115,18 +116,24 @@
   let audioCtx = null, musicBus = null, sfxBus = null, musicLoopTimer = null;
   let musicEnabled = true, sfxEnabled = true, musicStep = 0, nextMusicTime = 0;
   const musicToggle = $('musicToggle'), sfxToggle = $('sfxToggle');
-  const FOOD_HAZARD_CLEARANCE = 205;
+  // Keep snacks and hazards from overlapping, but let snacks appear closer to obstacles.
+  const FOOD_HAZARD_CLEARANCE = 70;
+  // Trash cans must be separated by enough world distance to allow a full jump and recovery.
+  const MIN_BIN_WORLD_GAP = 900;
   try { best = Number(localStorage.getItem('raccoonRushBest') || 0); } catch (_) {}
   bestEl.textContent = String(best).padStart(5,'0');
 
-  const raccoon = { x:142, y:GROUND-90, vy:0, w:104, h:90, onGround:true, jumpLock:false, anim:0, crawlAnim:0 };
+  const raccoon = { x:142, y:GROUND-90, vy:0, w:104, h:90, onGround:true, jumpLock:false, jumpHoldTime:0, anim:0, crawlAnim:0 };
+  // Holding jump briefly reduces gravity; the cap prevents any indefinite float/glide.
+  const MAX_JUMP_HOLD = 0.16;
+  const HELD_JUMP_GRAVITY = 1150;
   const rand = (a,b) => a + Math.random()*(b-a);
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 
   function startGame(){
-    state='running'; elapsed=distance=score=snacks=foodBonus=0; speed=330; spawnTimer=.85; foodTimer=1.1;
-    obstacles=[]; foods=[]; particles=[]; ducking=false;
-    raccoon.y=GROUND-raccoon.h; raccoon.vy=0; raccoon.onGround=true; raccoon.anim=0; raccoon.crawlAnim=0;
+    state='running'; elapsed=distance=score=snacks=0; speed=330; spawnTimer=.85; foodTimer=1.1;
+    obstacles=[]; foods=[]; particles=[]; ducking=false; jumpHeld=false; lastBinSpawnDistance=-Infinity;
+    raccoon.y=GROUND-raccoon.h; raccoon.vy=0; raccoon.onGround=true; raccoon.jumpHoldTime=0; raccoon.anim=0; raccoon.crawlAnim=0;
     scoreEl.textContent='00000'; snacksEl.textContent='0'; overlay.classList.add('hide');
     startBtn.classList.remove('hide');
     ensureAudio();
@@ -136,8 +143,12 @@
   }
   function endGame(){
     if(state!=='running') return;
+    // Final score = distance points plus exactly 5 points for every snack collected.
+    score=Math.floor(distance/11)+snacks*5;
+    scoreEl.textContent=String(score).padStart(5,'0');
+    snacksEl.textContent=String(snacks);
     state='over';
-    ducking=false;
+    ducking=false; jumpHeld=false;
     if(score>best){best=score;try{localStorage.setItem('raccoonRushBest',String(best));}catch(_){}bestEl.textContent=String(best).padStart(5,'0');}
     $('panelEmoji').textContent='🦝💫';
     $('panelTitle').textContent='Snack run over!';
@@ -148,8 +159,16 @@
   }
   function jump(){
     if(state!=='running')return;
-    if(raccoon.onGround){raccoon.vy=-735;raccoon.onGround=false;ducking=false;playSfx('jump');}
+    if(raccoon.onGround){
+      raccoon.vy=-735;
+      raccoon.onGround=false;
+      raccoon.jumpHoldTime=0;
+      jumpHeld=true;
+      ducking=false;
+      playSfx('jump');
+    }
   }
+  function releaseJump(){jumpHeld=false;}
   function setDuck(value){
     const nextDuck = Boolean(value && state==='running');
     if(nextDuck && !ducking){
@@ -169,39 +188,59 @@
     for(let i=0;i<7;i++) particles.push({x,y,vx:rand(-95,95),vy:rand(-170,-40),life:.65,max:.65,emoji});
   }
   function spawnObstacle(){
-    const pigeon = Math.random()<.48;
+    let pigeon = Math.random()<.48;
+    // If another bin was placed too recently, use a pigeon instead of creating an
+    // unjumpable back-to-back trash-can sequence.
+    if(!pigeon && distance-lastBinSpawnDistance<MIN_BIN_WORLD_GAP) pigeon=true;
     const w = pigeon ? 68 : 70;
-    // Never place a hazard close enough to make a nearby collectible feel like a trap.
-    if(tooCloseToFood(W+30,w)) return false;
+    // Trash cans arrive at slightly different horizontal offsets rather than a fixed line.
+    const x = pigeon ? W+30 : W+rand(-20,160);
+    // Keep a modest clearance so food can appear in more varied positions.
+    if(tooCloseToFood(x,w)) return false;
     if(pigeon){
       const low = Math.random()<.55;
-      obstacles.push({type:'pigeon',x:W+30,y:low?GROUND-73:GROUND-86,w:68,h:43,phase:rand(0,6.28),low});
+      obstacles.push({type:'pigeon',x,y:low?GROUND-73:GROUND-86,w:68,h:43,phase:rand(0,6.28),low});
     }else{
-      obstacles.push({type:'bin',x:W+30,y:GROUND-77,w:70,h:77,phase:rand(0,6.28)});
+      obstacles.push({type:'bin',x,y:GROUND-77,w:70,h:77,phase:rand(0,6.28)});
+      lastBinSpawnDistance=distance;
     }
     return true;
   }
   function spawnFood(){
-    const types=[{emoji:'🍔',points:25},{emoji:'🍕',points:20},{emoji:'🍎',points:15},{emoji:'🍟',points:20},{emoji:'🥪',points:25}];
+    const types=['🍔','🍕','🍎','🍟','🥪'];
     const x=W+20,w=34;
-    // Food is only spawned into a clear stretch of lane, and at a reachable jump height.
+    // Low snacks sit within normal running height; high snacks sit clearly above the raccoon.
     if(tooCloseToObstacle(x,w)) return false;
-    const f=types[Math.floor(Math.random()*types.length)];
-    foods.push({type:'food',emoji:f.emoji,points:f.points,x,y:rand(GROUND-128,GROUND-105),w,h:34,phase:rand(0,6.28)});
+    const emoji=types[Math.floor(Math.random()*types.length)];
+    const high=Math.random()<.5;
+    const y=high ? rand(GROUND-165,GROUND-150) : rand(GROUND-72,GROUND-60);
+    foods.push({type:'food',emoji,x,y,w,h:34,phase:rand(0,6.28),high});
     return true;
   }
 
   function update(dt){
     elapsed+=dt; distance+=speed*dt; speed=Math.min(610,330+elapsed*7.3);
-    score=Math.floor(distance/11)+foodBonus;
+    score=Math.floor(distance/11)+snacks*5;
     raccoon.anim+=dt*(ducking?17:10.5);
     if(ducking) raccoon.crawlAnim+=dt*7.5;
     if(!raccoon.onGround){
-      const gravity=ducking?3700:1900;
+      let gravity=ducking?3700:1900;
+      // A held jump gets a short, capped low-gravity window while still rising.
+      // Releasing Up/Space early restores normal gravity immediately.
+      if(!ducking && jumpHeld && raccoon.vy<0 && raccoon.jumpHoldTime<MAX_JUMP_HOLD){
+        gravity=HELD_JUMP_GRAVITY;
+        raccoon.jumpHoldTime=Math.min(MAX_JUMP_HOLD,raccoon.jumpHoldTime+dt);
+      }else if(raccoon.vy>=0 || ducking){
+        jumpHeld=false;
+      }
       const maxFallSpeed=ducking?1450:1100;
       raccoon.vy=Math.min(raccoon.vy+gravity*dt,maxFallSpeed);
       raccoon.y+=raccoon.vy*dt;
-      if(raccoon.y>=GROUND-raccoon.h){raccoon.y=GROUND-raccoon.h;raccoon.vy=0;raccoon.onGround=true;playSfx('land');}
+      if(raccoon.y>=GROUND-raccoon.h){
+        raccoon.y=GROUND-raccoon.h;raccoon.vy=0;raccoon.onGround=true;
+        raccoon.jumpHoldTime=0;jumpHeld=false;
+        playSfx('land');
+      }
     }
     spawnTimer-=dt;
     if(spawnTimer<=0){const placed=spawnObstacle();spawnTimer=placed?rand(1.05,1.55)*Math.max(.72,390/speed):.22;}
@@ -217,9 +256,10 @@
       else b={x:o.x+11,y:o.y+10,w:o.w-22,h:o.h-18};
       if(hit(p,b)) {endGame();return;}
     }
-    for(let i=foods.length-1;i>=0;i--){const f=foods[i];const b={x:f.x+4,y:f.y+4,w:f.w-8,h:f.h-8};if(hit(p,b)){snacks++;foodBonus+=f.points;addParticles(f.x+f.w/2,f.y,f.emoji);foods.splice(i,1);playSfx('pickup');}}
+    for(let i=foods.length-1;i>=0;i--){const f=foods[i];const b={x:f.x+4,y:f.y+4,w:f.w-8,h:f.h-8};if(hit(p,b)){snacks++;addParticles(f.x+f.w/2,f.y,f.emoji);foods.splice(i,1);playSfx('pickup');}}
     for(const q of particles){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=430*dt;q.life-=dt;}
     particles=particles.filter(q=>q.life>0);
+    score=Math.floor(distance/11)+snacks*5;
     scoreEl.textContent=String(score).padStart(5,'0');snacksEl.textContent=String(snacks);
   }
   function playerBox(){return ducking?{x:raccoon.x+16,y:raccoon.y+raccoon.h-31,w:76,h:26}:{x:raccoon.x+18,y:raccoon.y+18,w:70,h:68};}
@@ -425,17 +465,20 @@
     if(e.code==='ArrowUp'||e.code==='KeyW'){if(!e.repeat)jump();}
     if(e.code==='ArrowDown'||e.code==='KeyS')setDuck(true);
   }
-  function releaseKey(e){if(e.code==='ArrowDown'||e.code==='KeyS')setDuck(false);}
+  function releaseKey(e){
+    if(e.code==='ArrowDown'||e.code==='KeyS')setDuck(false);
+    if(e.code==='ArrowUp'||e.code==='KeyW'||e.code==='Space')releaseJump();
+  }
   window.addEventListener('keydown',actionKey,{passive:false});window.addEventListener('keyup',releaseKey);
   startBtn.addEventListener('click',()=>{if(state==='ready')startGame();});
-  $('jumpBtn').addEventListener('pointerdown',e=>{e.preventDefault();jump();$('jumpBtn').classList.add('pressed');});
-  $('jumpBtn').addEventListener('pointerup',()=>$('jumpBtn').classList.remove('pressed'));
-  $('jumpBtn').addEventListener('pointercancel',()=>$('jumpBtn').classList.remove('pressed'));
+  const jumpBtn=$('jumpBtn');
+  jumpBtn.addEventListener('pointerdown',e=>{e.preventDefault();jumpBtn.setPointerCapture(e.pointerId);jump();jumpBtn.classList.add('pressed');});
+  for(const ev of ['pointerup','pointercancel','lostpointercapture'])jumpBtn.addEventListener(ev,()=>{releaseJump();jumpBtn.classList.remove('pressed');});
   const duckBtn=$('duckBtn');
   duckBtn.addEventListener('pointerdown',e=>{e.preventDefault();duckBtn.setPointerCapture(e.pointerId);setDuck(true);duckBtn.classList.add('pressed');});
   for(const ev of ['pointerup','pointercancel','lostpointercapture'])duckBtn.addEventListener(ev,()=>{setDuck(false);duckBtn.classList.remove('pressed');});
   // Clicking the canvas never starts or restarts a game; use Space or the ready-screen button.
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)lastTime=performance.now();else ducking=false;});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)lastTime=performance.now();else{ducking=false;releaseJump();}});
   requestAnimationFrame(now=>{lastTime=now;loop(now);});
 })();
 </script>
