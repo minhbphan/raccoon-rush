@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 190" role="img" aria-label="Classic metal trash can">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4a5965"/>
+      <stop offset=".18" stop-color="#9ba8ad"/>
+      <stop offset=".38" stop-color="#697985"/>
+      <stop offset=".62" stop-color="#b1bdc0"/>
+      <stop offset=".83" stop-color="#687681"/>
+      <stop offset="1" stop-color="#3a4a56"/>
+    </linearGradient>
+    <linearGradient id="lid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d0d4d0"/>
+      <stop offset=".48" stop-color="#8d9aa1"/>
+      <stop offset="1" stop-color="#53616d"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d2d7d3"/>
+      <stop offset="1" stop-color="#596873"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="80" cy="181" rx="53" ry="7" fill="#07131b" opacity=".48"/>
+  <!-- body -->
+  <path d="M31 54 Q80 62 129 54 L119 166 Q117 177 105 178 H55 Q43 177 41 166Z" fill="url(#body)" stroke="#202f3a" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M43 68 L50 158 Q52 168 59 169" fill="none" stroke="#d4dcda" stroke-width="4" opacity=".48"/>
+  <path d="M116 67 L109 160" fill="none" stroke="#243540" stroke-width="5" opacity=".6"/>
+  <!-- deep vertical ribs -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M54 77 L58 151" stroke="#263944" stroke-width="10" opacity=".78"/>
+    <path d="M54 77 L58 151" stroke="#aeb9bb" stroke-width="4" opacity=".72"/>
+    <path d="M77 78 L78 158" stroke="#2d3d47" stroke-width="11" opacity=".78"/>
+    <path d="M77 78 L78 158" stroke="#bdc7c5" stroke-width="4" opacity=".72"/>
+    <path d="M101 76 L98 151" stroke="#293a45" stroke-width="10" opacity=".78"/>
+    <path d="M101 76 L98 151" stroke="#c4cdca" stroke-width="4" opacity=".7"/>
+  </g>
+  <!-- upper and lower rolled seams -->
+  <path d="M30 54 Q80 63 130 54 L128 68 Q80 78 32 68Z" fill="url(#rim)" stroke="#263843" stroke-width="4"/>
+  <path d="M42 166 Q80 176 118 166 L117 176 Q80 185 43 176Z" fill="#697984" stroke="#263843" stroke-width="4"/>
+  <!-- lid -->
+  <path d="M22 47 Q80 31 138 47 L132 61 Q80 76 28 61Z" fill="url(#lid)" stroke="#202f3a" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M31 47 Q80 35 129 47" fill="none" stroke="#eef0e6" stroke-width="4" opacity=".7"/>
+  <path d="M29 61 Q80 75 131 61" fill="none" stroke="#3d4e5a" stroke-width="4"/>
+  <!-- handle -->
+  <path d="M62 36 V23 Q62 17 68 17 H92 Q98 17 98 23 V36" fill="none" stroke="#202f3a" stroke-width="11" stroke-linecap="round"/>
+  <path d="M65 36 V24 Q65 21 69 21 H91 Q95 21 95 24 V36" fill="none" stroke="#aeb9ba" stroke-width="5" stroke-linecap="round"/>
+  <!-- subtle dents and highlights -->
+  <path d="M111 91 Q118 117 111 143" fill="none" stroke="#d4d9d4" stroke-width="3" opacity=".28"/>
+  <path d="M37 91 Q33 119 39 145" fill="none" stroke="#202f3a" stroke-width="3" opacity=".5"/>
+  <circle cx="37" cy="64" r="2" fill="#e2e4db"/><circle cx="123" cy="64" r="2" fill="#e2e4db"/>
+</svg>
